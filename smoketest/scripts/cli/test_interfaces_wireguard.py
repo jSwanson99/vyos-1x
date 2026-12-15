@@ -310,6 +310,66 @@ class WireGuardInterfaceTest(BasicInterfaceTest.TestCase):
 
         self.cli_delete(['vrf', 'name', vrf])
 
+    def test_wireguard_mullvad_upgrade_tunnel(self):
+        interface = 'wg0'
+        privkey = '6ISOkASm6VhHOOSz/5iIxw+Q9adq9zA17iMM4X40dlc='
+        pubkey_1 = 'n1CUsmR0M2LUUsyicBd6blZICwUqqWWHbu4ifZ2/9gk='
+        pubkey_2 = 'ebFx/1G0ti8tvuZd94sEIosAZZIznX+dBAKG/8DFm0I='
+        psk = 'u2xdA70hkz0S1CG0dZlOh0aq2orwFXRIVrKo4DCvHgM='
+        service = f'mullvad-upgrade-tunnel@{interface}.service'
+        config_file = f'/run/mullvad-upgrade-tunnel/{interface}.json'
+
+        base_interface_path = base_path + [interface]
+        self.cli_set(base_interface_path + ['address', '10.64.0.2/32'])
+        self.cli_set(base_interface_path + ['private-key', privkey])
+        self.cli_set(base_interface_path + ['mullvad-upgrade-tunnel'])
+
+        # Exactly one peer is required
+        with self.assertRaises(ConfigSessionError):
+            self.cli_commit()
+
+        peer_base_path = base_interface_path + ['peer', 'MULLVAD']
+        self.cli_set(peer_base_path + ['public-key', pubkey_1])
+        self.cli_set(peer_base_path + ['allowed-ips', '169.254.0.0/16'])
+        self.cli_set(peer_base_path + ['address', '192.0.2.1'])
+        self.cli_set(peer_base_path + ['port', '51820'])
+
+        # allowed-ips must include the relay API address
+        with self.assertRaises(ConfigSessionError):
+            self.cli_commit()
+        self.cli_set(peer_base_path + ['allowed-ips', '0.0.0.0/0'])
+
+        # A peer with a preshared key is not upgraded
+        self.cli_set(peer_base_path + ['preshared-key', psk])
+        with self.assertRaises(ConfigSessionError):
+            self.cli_commit()
+        self.cli_delete(peer_base_path + ['preshared-key'])
+
+        self.cli_set(base_interface_path + ['peer', 'OTHER', 'public-key', pubkey_2])
+        self.cli_set(
+            base_interface_path + ['peer', 'OTHER', 'allowed-ips', '172.16.0.0/12']
+        )
+        with self.assertRaises(ConfigSessionError):
+            self.cli_commit()
+        self.cli_delete(base_interface_path + ['peer', 'OTHER'])
+
+        self.cli_commit()
+
+        # No relay answers, thus the tunnel allows only the relay API address
+        self.assertTrue(is_systemd_service_running(service))
+        self.assertEqual(os.stat(config_file).st_mode & 0o777, 0o600)
+        tmp = cmdl(['wg', 'show', interface, 'allowed-ips'])
+        self.assertIn('10.64.0.1/32', tmp)
+        self.assertNotIn('0.0.0.0/0', tmp)
+
+        self.cli_delete(base_interface_path + ['mullvad-upgrade-tunnel'])
+        self.cli_commit()
+
+        self.assertFalse(is_systemd_service_running(service))
+        self.assertFalse(os.path.exists(config_file))
+        tmp = cmdl(['wg', 'show', interface, 'allowed-ips'])
+        self.assertIn('0.0.0.0/0', tmp)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2, failfast=VyOSUnitTestSHIM.TestCase.debug_on())

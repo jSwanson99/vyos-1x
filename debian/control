@@ -181,6 +181,7 @@ Depends:
 # For "interfaces wireguard"
   wireguard-tools,
   qrencode,
+  mullvad-upgrade-tunnel,
 # End "interfaces wireguard"
 # For "interfaces pppoe"
   pppoe,

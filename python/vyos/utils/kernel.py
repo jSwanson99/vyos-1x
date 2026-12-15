@@ -23,6 +23,7 @@ from vyos.utils.file import read_file
 # A list of used Kernel constants
 # https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/net/wireguard/messages.h?h=linux-6.6.y#n45
 WIREGUARD_REKEY_AFTER_TIME = 120
+WIREGUARD_REJECT_AFTER_TIME = 180
 
 CMDLINE_PATH = '/proc/cmdline'
 

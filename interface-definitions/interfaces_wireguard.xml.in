@@ -54,6 +54,41 @@
             </properties>
             <defaultValue>3</defaultValue>
           </leafNode>
+          <node name="mullvad-upgrade-tunnel">
+            <properties>
+              <help>Negotiate a quantum-resistant preshared key with the Mullvad relay</help>
+            </properties>
+            <children>
+              <leafNode name="kem">
+                <properties>
+                  <help>Key encapsulation methods used to negotiate the preshared key</help>
+                  <completionHelp>
+                    <list>cme-mlkem mlkem-cme mlkem cme</list>
+                  </completionHelp>
+                  <valueHelp>
+                    <format>cme-mlkem</format>
+                    <description>Classic McEliece 460896 and ML-KEM-1024</description>
+                  </valueHelp>
+                  <valueHelp>
+                    <format>mlkem-cme</format>
+                    <description>ML-KEM-1024 and Classic McEliece 460896</description>
+                  </valueHelp>
+                  <valueHelp>
+                    <format>mlkem</format>
+                    <description>ML-KEM-1024</description>
+                  </valueHelp>
+                  <valueHelp>
+                    <format>cme</format>
+                    <description>Classic McEliece 460896</description>
+                  </valueHelp>
+                  <constraint>
+                    <regex>(cme-mlkem|mlkem-cme|mlkem|cme)</regex>
+                  </constraint>
+                </properties>
+                <defaultValue>cme-mlkem</defaultValue>
+              </leafNode>
+            </children>
+          </node>
           <leafNode name="private-key">
             <properties>
               <help>Base64 encoded private key</help>

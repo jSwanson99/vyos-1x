@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+#
+# Copyright VyOS maintainers and contributors <maintainers@vyos.io>
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License version 2 or later as
+# published by the Free Software Foundation.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Keep the tunnel to a Mullvad relay upgraded with mullvad-upgrade-tunnel.
+#
+# The upgrade replaces the private key of the interface with an ephemeral key
+# and sets a preshared key that was negotiated with post-quantum KEMs. Until
+# the upgrade is done, the peer allows only the relay API address. When the
+# relay does not answer handshakes of the ephemeral peer, the configured keys
+# are set again and the tunnel is upgraded again.
+
+import argparse
+import logging
+import sys
+import time
+from ipaddress import ip_network
+from tempfile import NamedTemporaryFile
+
+from vyos.utils.file import read_json
+from vyos.utils.kernel import WIREGUARD_REJECT_AFTER_TIME
+from vyos.utils.process import rc_cmd
+
+config_dir = '/run/mullvad-upgrade-tunnel'
+upgrade_tunnel = '/usr/sbin/mullvad-upgrade-tunnel'
+
+check_interval = 10
+max_retry_interval = 60
+# Time for a handshake, after the session expired and packets are sent
+handshake_timeout = 30
+
+logger = logging.getLogger('mullvad-upgrade-tunnel')
+logger.addHandler(logging.StreamHandler())
+logger.setLevel(logging.INFO)
+
+
+def get_peer(ifname: str):
+    """Return the state of the only peer of the interface, or None"""
+    rc, out = rc_cmd(['wg', 'show', ifname, 'dump'])
+    if rc != 0:
+        return None
+    # The first line is the interface, every other line is a peer
+    peers = out.splitlines()[1:]
+    if len(peers) != 1:
+        return None
+    fields = peers[0].split('\t')
+    if len(fields) != 8:
+        return None
+    allowed_ips = [] if fields[3] == '(none)' else fields[3].split(',')
+    return {
+        'public_key': fields[0],
+        'upgraded': fields[1] != '(none)',
+        'allowed_ips': {ip_network(prefix, strict=False) for prefix in allowed_ips},
+        'latest_handshake': int(fields[4]),
+        'transfer_tx': int(fields[6]),
+    }
+
+
+def upgrade(ifname: str, config: dict):
+    command = [upgrade_tunnel, '-wg-interface', ifname, '-kem', config['kem']]
+    return rc_cmd(command, vrf=config.get('vrf'))
+
+
+def set_allowed_ips(ifname: str, config: dict):
+    return rc_cmd(
+        [
+            'wg',
+            'set',
+            ifname,
+            'peer',
+            config['public_key'],
+            'allowed-ips',
+            ','.join(config['allowed_ips']),
+        ]
+    )
+
+
+def restore(ifname: str, config: dict):
+    """Set the configured private key, without preshared key, and allow
+    only the relay API address"""
+    with NamedTemporaryFile('w') as key_file:
+        key_file.write(config['private_key'])
+        key_file.flush()
+        return rc_cmd(
+            [
+                'wg',
+                'set',
+                ifname,
+                'private-key',
+                key_file.name,
+                'peer',
+                config['public_key'],
+                'preshared-key',
+                '/dev/null',
+                'allowed-ips',
+                f'{config["api_address"]}/32',
+            ]
+        )
+
+
+def main(ifname: str) -> int:
+    config = read_json(f'{config_dir}/{ifname}.json', defaultonfailure=None)
+    if not config:
+        logger.error(f'No configuration for interface "{ifname}"')
+        return 1
+
+    allowed_ips = {ip_network(prefix, strict=False) for prefix in config['allowed_ips']}
+    retry_interval = check_interval
+    last_tx = None
+    waiting_since = None
+
+    while True:
+        interval = check_interval
+        peer = get_peer(ifname)
+
+        if peer is None:
+            pass
+        elif not peer['upgraded']:
+            rc, out = upgrade(ifname, config)
+            if rc == 0:
+                logger.info(f'Upgraded tunnel on "{ifname}" with KEM "{config["kem"]}"')
+                rc, out = set_allowed_ips(ifname, config)
+                if rc != 0:
+                    logger.error(f'Cannot set allowed-ips on "{ifname}": {out}')
+                retry_interval = check_interval
+                last_tx = None
+                waiting_since = None
+            else:
+                logger.warning(f'Upgrade of "{ifname}" failed: {out}')
+                interval = retry_interval
+                retry_interval = min(retry_interval * 2, max_retry_interval)
+        else:
+            if peer['allowed_ips'] != allowed_ips:
+                rc, out = set_allowed_ips(ifname, config)
+                if rc != 0:
+                    logger.error(f'Cannot set allowed-ips on "{ifname}": {out}')
+
+            now = time.time()
+            sent = last_tx is not None and peer['transfer_tx'] > last_tx
+            last_tx = peer['transfer_tx']
+            # Packets sent with an expired session start a handshake
+            if now - peer['latest_handshake'] <= WIREGUARD_REJECT_AFTER_TIME:
+                waiting_since = None
+            elif sent and waiting_since is None:
+                waiting_since = now
+            elif waiting_since and now - waiting_since > handshake_timeout:
+                logger.warning(
+                    f'The relay does not answer handshakes on "{ifname}", '
+                    'upgrading the tunnel again'
+                )
+                rc, out = restore(ifname, config)
+                if rc != 0:
+                    logger.error(f'Cannot restore the keys of "{ifname}": {out}')
+                last_tx = None
+                waiting_since = None
+
+        time.sleep(interval)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('ifname', help='WireGuard interface name')
+    args = parser.parse_args()
+    sys.exit(main(args.ifname))
