@@ -8,6 +8,10 @@ CFLAGS :=
 BUILD_ARCH := $(shell dpkg-architecture -q DEB_BUILD_ARCH)
 J2LINT := $(shell command -v j2lint 2> /dev/null)
 PYLINT_FILES := $(shell (git ls-files '*.py' src/migration-scripts; git grep -lE '^\#!.*python' -- ':!*.py') | sort -u)
+# A script named like a stdlib module shadows that module for every other file
+# in the same pylint run, so lint it in a run of its own
+PYLINT_SHADOW := src/validators/base64
+PYLINT_FILES := $(filter-out $(PYLINT_SHADOW),$(PYLINT_FILES))
 
 config_xml_src = $(wildcard interface-definitions/*.xml.in)
 config_xml_obj = $(config_xml_src:.xml.in=.xml)
@@ -123,6 +127,7 @@ pylint: interface_definitions
 	PYTHONPATH="python/:smoketest/scripts/cli/" pylint --jobs 0 \
 		--disable=all --enable=E,F,W0611 --disable=relative-beyond-top-level \
 		$(PYLINT_FILES)
+	$(foreach f,$(PYLINT_SHADOW),PYTHONPATH=python/ pylint --disable=all --enable=E,F,W0611 $(f) &&) true
 
 .PHONY: j2lint
 j2lint:

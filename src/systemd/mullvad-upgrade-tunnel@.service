@@ -1,0 +1,15 @@
+[Unit]
+Description=Mullvad quantum-resistant tunnel upgrade on %i
+After=vyos-router.service
+ConditionPathExists=/run/mullvad-upgrade-tunnel/%i.json
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /usr/libexec/vyos/services/vyos-mullvad-upgrade-tunnel %i
+Restart=always
+RestartSec=10
+SyslogIdentifier=mullvad-upgrade-tunnel
+SyslogFacility=daemon
+StandardError=journal
+StandardOutput=journal
