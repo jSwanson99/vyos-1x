@@ -59,6 +59,19 @@
               <help>Negotiate a quantum-resistant preshared key with the Mullvad relay</help>
             </properties>
             <children>
+              <leafNode name="api-address">
+                <properties>
+                  <help>Address of the relay API inside the tunnel</help>
+                  <valueHelp>
+                    <format>ipv4</format>
+                    <description>IPv4 address of the relay API (TCP port 1337)</description>
+                  </valueHelp>
+                  <constraint>
+                    <validator name="ipv4-address"/>
+                  </constraint>
+                </properties>
+                <defaultValue>10.64.0.1</defaultValue>
+              </leafNode>
               <leafNode name="kem">
                 <properties>
                   <help>Key encapsulation methods used to negotiate the preshared key</help>

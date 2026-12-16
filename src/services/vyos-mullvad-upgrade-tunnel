@@ -36,6 +36,8 @@ from vyos.utils.process import rc_cmd
 config_dir = '/run/mullvad-upgrade-tunnel'
 upgrade_tunnel = '/usr/sbin/mullvad-upgrade-tunnel'
 
+# TCP port of the relay gRPC API
+api_port = 1337
 check_interval = 10
 max_retry_interval = 60
 # Time for a handshake, after the session expired and packets are sent
@@ -69,7 +71,15 @@ def get_peer(ifname: str):
 
 
 def upgrade(ifname: str, config: dict):
-    command = [upgrade_tunnel, '-wg-interface', ifname, '-kem', config['kem']]
+    command = [
+        upgrade_tunnel,
+        '-wg-interface',
+        ifname,
+        '-kem',
+        config['kem'],
+        '-api-address',
+        f'{config["api_address"]}:{api_port}',
+    ]
     return rc_cmd(command, vrf=config.get('vrf'))
 
 

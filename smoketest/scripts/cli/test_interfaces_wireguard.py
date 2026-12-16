@@ -362,6 +362,14 @@ class WireGuardInterfaceTest(BasicInterfaceTest.TestCase):
         self.assertIn('10.64.0.1/32', tmp)
         self.assertNotIn('0.0.0.0/0', tmp)
 
+        # A changed relay API address is the only allowed address
+        self.cli_set(base_interface_path + ['mullvad-upgrade-tunnel', 'api-address', '10.124.0.1'])
+        self.cli_commit()
+        tmp = cmdl(['wg', 'show', interface, 'allowed-ips'])
+        self.assertIn('10.124.0.1/32', tmp)
+        self.assertNotIn('10.64.0.1/32', tmp)
+        self.assertIn('"api_address": "10.124.0.1"', read_file(config_file))
+
         self.cli_delete(base_interface_path + ['mullvad-upgrade-tunnel'])
         self.cli_commit()
 

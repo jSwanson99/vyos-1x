@@ -48,8 +48,6 @@ from vyos import airbag
 airbag.enable()
 
 mullvad_config_dir = '/run/mullvad-upgrade-tunnel'
-# mullvad-upgrade-tunnel reaches the relay gRPC API at this address
-mullvad_api_address = '10.64.0.1'
 
 
 def get_config(config=None):
@@ -193,13 +191,14 @@ def verify(wireguard):
         allowed_ips = peer['allowed_ips']
         if isinstance(allowed_ips, str):
             allowed_ips = [allowed_ips]
-        api_address = ip_address(mullvad_api_address)
+        api = wireguard['mullvad_upgrade_tunnel']['api_address']
+        api_address = ip_address(api)
         if not any(
             api_address in ip_network(prefix, strict=False) for prefix in allowed_ips
         ):
             raise ConfigError(
                 f'WireGuard peer "{name}": allowed-ips must include '
-                f'{mullvad_api_address} for mullvad-upgrade-tunnel!'
+                f'{api} for mullvad-upgrade-tunnel!'
             )
 
 
@@ -242,12 +241,12 @@ def apply(wireguard):
                 'vrf': wireguard.get('vrf'),
                 'private_key': wireguard['private_key'],
                 'public_key': peer['public_key'],
-                'api_address': mullvad_api_address,
+                'api_address': wireguard['mullvad_upgrade_tunnel']['api_address'],
                 'allowed_ips': allowed_ips,
             }
             # Until the tunnel is upgraded, it passes only traffic to the
             # relay API. The service sets the allowed-ips after the upgrade.
-            peer['allowed_ips'] = [f'{mullvad_api_address}/32']
+            peer['allowed_ips'] = [f'{mullvad["api_address"]}/32']
 
         wg.update(wireguard)
 
